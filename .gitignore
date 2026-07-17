@@ -1,0 +1,13 @@
+# Nextflow
+work/
+.nextflow/
+.nextflow*
+results/
+
+# Sequencing data
+data/*.fastq
+data/*.fastq.gz
+sra/
+
+# macOS
+.DS_Store
