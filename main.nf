@@ -90,6 +90,139 @@ process MULTIQC {
     """
 }
 
+process BOWTIE2_INDEX {
+
+    conda 'bioconda::bowtie2'
+    publishDir "results/bowtie2_index", mode: "copy"
+
+    input:
+    path genome
+
+    output:
+    path "rel606.*.bt2", emit: bowtie2_index
+
+    script:
+    """
+    bowtie2-build ${genome} rel606
+    """
+}
+
+process BOWTIE2 {
+
+    conda 'bioconda::bowtie2'
+    tag "${sample}"
+    publishDir "results/bowtie2", mode: "copy"
+
+    input:
+    tuple val(sample), path(reads)
+    path index_files
+
+    output:
+    tuple val(sample), path("${sample}.sam"), emit: sam
+
+    script:
+    """
+    bowtie2 \
+        -x rel606 \
+        -1 ${reads[0]} \
+        -2 ${reads[1]} \
+        -S ${sample}.sam
+    """
+}
+
+process SAMTOOLS_SORT {
+
+    conda 'bioconda::samtools'
+
+    tag "${sample}"
+
+    publishDir "results/samtools", mode: "copy"
+
+    input:
+    tuple val(sample), path(sam)
+
+    output:
+    tuple val(sample),
+          path("${sample}.sorted.bam"),
+          path("${sample}.sorted.bam.bai"),
+          emit: sorted_bam
+
+    script:
+    """
+    samtools view -b ${sam} > ${sample}.bam
+
+    samtools sort \
+        ${sample}.bam \
+        -o ${sample}.sorted.bam
+
+    samtools index ${sample}.sorted.bam
+    """
+}
+
+process SAMTOOLS_FLAGSTAT {
+
+    conda 'bioconda::samtools'
+
+    tag "${sample}"
+
+    publishDir "results/samtools", mode: "copy"
+
+    input:
+    tuple val(sample), path(bam), path(bai)
+
+    output:
+    path "${sample}.flagstat.txt", emit: flagstat
+
+    script:
+    """
+    samtools flagstat ${bam} > ${sample}.flagstat.txt
+    """
+}
+
+process SAMTOOLS_STATS {
+
+    conda 'bioconda::samtools'
+
+    tag "${sample}"
+
+    publishDir "results/samtools", mode: "copy"
+
+    input:
+    tuple val(sample),
+          path(bam),
+          path(bai)
+
+    output:
+    path "${sample}.stats.txt"
+
+    script:
+    """
+    samtools stats ${bam} > ${sample}.stats.txt
+    """
+}
+
+process SAMTOOLS_COVERAGE {
+
+    conda 'bioconda::samtools'
+
+    tag "${sample}"
+
+    publishDir "results/samtools", mode: "copy"
+
+    input:
+    tuple val(sample),
+          path(bam),
+          path(bai)
+
+    output:
+    path "${sample}.coverage.txt", emit: coverage
+
+    script:
+    """
+    samtools coverage ${bam} > ${sample}.coverage.txt
+    """
+}
+
 workflow {
 
     reads_ch = Channel.fromFilePairs(
@@ -106,4 +239,12 @@ workflow {
             .mix(trimmed.fastp_json)
             .collect()
     )
+    genome_ch = Channel.fromPath("references/*.fna")
+    index = BOWTIE2_INDEX(genome_ch)
+    aligned = BOWTIE2(trimmed.trimmed_reads, index.bowtie2_index)
+    bam = SAMTOOLS_SORT(aligned.sam)
+    flagstat = SAMTOOLS_FLAGSTAT(bam.sorted_bam)
+    stats = SAMTOOLS_STATS(bam.sorted_bam)
+    coverage = SAMTOOLS_COVERAGE(bam.sorted_bam)
+
 }
